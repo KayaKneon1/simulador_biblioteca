@@ -1,3 +1,36 @@
+# Simulador de Biblioteca
+
+Sistema web de biblioteca desenvolvido como projeto de estudos no IFPB, com cadastro e login de usuários, autenticação com JWT em cookie e senhas protegidas com hash bcrypt.
+
+## Tecnologias
+
+- Node.js e Express
+- Prisma ORM com SQLite
+- JWT (`jsonwebtoken`) e `cookie-parser`
+- bcrypt para hash de senhas
+- EJS para as telas
+
+## Como rodar
+
+```bash
+cd biblioteca_project
+npm install
+cp .env.example .env   # ajuste os valores no seu .env local
+npx prisma generate
+npm run start:dev
+```
+
+> O arquivo `.env` é local e não deve ser versionado. Use o `.env.example` como modelo, sem segredos reais.
+
+## O que o projeto demonstra
+
+- Modelagem de dados com Prisma (usuários e empréstimos)
+- Cadastro com senha em hash e login com token JWT
+- Middleware de autenticação protegendo rotas
+- Migração de sessão (`express-session`) para JWT, documentada no guia abaixo
+
+---
+
 # Autenticação com JWT + Bcrypt
 
 Guia passo a passo para migrar de autenticação via `express-session` para **JWT (JSON Web Token)**, com hash de senhas usando **bcrypt** e leitura de token via **cookie-parser**.
@@ -7,35 +40,29 @@ Guia passo a passo para migrar de autenticação via `express-session` para **JW
 ## 1° Passo — Instalação das Dependências
 
 Execute os comandos abaixo na **raiz do projeto**:
- 
+
 ```bash
-# Caso não tenham o node_modules
 npm install express
-
-# Responsável por gerar o hash da senha e comparar no login
 npm install bcryptjs
-
-# Caso haja algum erro nos métodos override
 npm install method-override
-
-# Leitura de cookies para obter o token no servidor
 npm install cookie-parser
-
-# Carregamento das variáveis de ambiente e suporte ao JWT
 npm install bcrypt jsonwebtoken dotenv
 ```
 
 ---
 
 ## 2° Passo — Criando o arquivo `.env`
-#O arquivo .env serve para guardar configurações e informações sensíveis do projeto fora do código principal.
 
-Na **pasta raiz** do projeto, crie um arquivo chamado `.env` e adicione:
+O arquivo .env guarda configurações e informações sensíveis fora do código principal. Na pasta do projeto, copie o modelo e ajuste localmente:
+
+```bash
+cp .env.example .env
+```
 
 ```env
-DATABASE_URL='file:./dev.db'
-JWT_SECRET=uma_chave_muuito_secreta_aqui
-JWT_EXPIRES_IN=1h
+DATABASE_URL="file:./dev.db"
+JWT_SECRET="troque-por-um-segredo-longo-e-aleatorio"
+JWT_EXPIRES_IN="1h"
 ```
 
 | Variável | Descrição |
@@ -62,27 +89,20 @@ model Usuario {
 Depois, rode os comandos:
 
 ```bash
-# Reinstalar o Prisma Client
 npm install @prisma/client
-
-# Caso o better-sqlite dê erro por conta da importação
 npm install @prisma/adapter-better-sqlite3 better-sqlite3
-
-# Gerar o Prisma
 npx prisma generate
-
-# Instalação do EJS
 npm install ejs
 ```
 
 ---
 
-## 4° Passo — Ajustes no `app.js` (criação e login) 
+## 4° Passo — Ajustes no `app.js` (criação e login)
 
 **Acima das rotas**, garanta que o cadastro salve a senha com hash:
 
 ```js
-await prisma.usuario.create({ data: { nome, email, senha: hashed } }); #no projeto final não tem por algum motivo
+await prisma.usuario.create({ data: { nome, email, senha: hashed } });
 ```
 
 **No `try` da rota `/login`**, substitua a verificação antiga por:
@@ -111,12 +131,7 @@ const jwt = require('jsonwebtoken');
 
 function autenticarJWT(req, res, next) {
     const authHeader = req.headers.authorization;
-
-    const tokenFromHeader =
-        authHeader && authHeader.startsWith('Bearer ')
-            ? authHeader.split(' ')[1]
-            : null;
-
+    const tokenFromHeader = authHeader && authHeader.startsWith('Bearer ') ? authHeader.split(' ')[1] : null;
     const token = tokenFromHeader || req.cookies?.token;
 
     if (!token) {
@@ -129,25 +144,20 @@ function autenticarJWT(req, res, next) {
         const payload = jwt.verify(token, process.env.JWT_SECRET);
         req.user = payload;
         return next();
-
     } catch (err) {
         console.error('Token inválido:', err.message);
-
         return res.status(401).render('login.html', {
-            erro: 'Sessão inválida. Faça login novamente.',
-            sucesso: null
+            erro: 'Sessão inválida. Faça login novamente.', sucesso: null
         });
     }
 }
 
 function usuarioOpcional(req, res, next) {
     const token = req.cookies?.token;
-
     if (!token) {
         req.user = null;
         return next();
     }
-
     try {
         req.user = jwt.verify(token, process.env.JWT_SECRET);
     } catch (err) {
@@ -156,34 +166,14 @@ function usuarioOpcional(req, res, next) {
     next();
 }
 
-module.exports = {
-    autenticarJWT,
-    usuarioOpcional
-};
+module.exports = { autenticarJWT, usuarioOpcional };
 ```
 
 ---
 
 ## 6° Passo — Removendo `express-session` e configurando JWT
 
-### Remova do `app.js`:
-
-```js
-const session = require('express-session');
-```
-
-E também:
-
-```js
-app.use(session({
-  secret: 'lyclari-biblioteca-secret',
-  resave: false,
-  saveUninitialized: false,
-  cookie: { maxAge: 1000 * 60 * 60 * 4 } // 4h
-}));
-```
-
-### Adicione no `app.js`:
+Remova do `app.js` o `require('express-session')` e o `app.use(session({ ... }))` antigos. Adicione:
 
 ```js
 require('dotenv').config();
@@ -195,20 +185,13 @@ const cookieParser = require('cookie-parser');
 const { autenticarJWT, usuarioOpcional } = require('./Middlewares/auth');
 ```
 
-**Logo após `const port = 5000;`**, adicione:
-
-```js
-app.use(cookieParser());
-```
-
-### Atualize o bloco de middlewares:
+Logo após `const port = 5000;`, adicione `app.use(cookieParser());` e atualize o bloco de middlewares:
 
 ```js
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
 app.use(methodOverride('_method'));
 app.use(logger);
-
 app.use(usuarioOpcional);
 
 app.use((req, res, next) => {
@@ -221,84 +204,28 @@ app.use((req, res, next) => {
 
 ## 7° Passo — Protegendo rotas e ajustando login/logout
 
-### Aplicar `autenticarJWT` nas rotas:
-
 ```js
 app.post('/emprestar',        autenticarJWT, async (req, res) => { /* ... */ });
 app.post('/cadastrar-livro',  autenticarJWT, async (req, res) => { /* ... */ });
 app.post('/devolver/:id',     autenticarJWT, async (req, res) => { /* ... */ });
 ```
 
-### Alterar a rota `GET /login`:
-
-```js
-app.get('/login', (req, res) => {
-  if (req.user) {
-    return res.redirect('/livros');
-  }
-
-  const sucesso = req.query.cadastro === 'ok'
-    ? 'Conta criada com sucesso! Faça login para continuar.'
-    : null;
-
-  res.render('login.html', {
-    erro: null,
-    sucesso
-  });
-});
-```
-
-### Alterar a rota `GET /cadastro`:
-
-```js
-app.get('/cadastro', (req, res) => {
-  if (req.user) {
-    return res.redirect('/livros');
-  }
-
-  res.render('cadastro.html', {
-    erro: null,
-    sucesso: null
-  });
-});
-```
-
-### Remover do `POST /login`:
-
-```js
-req.session.usuario = {
-  id: usuario.id,
-  nome: usuario.nome,
-  email: usuario.email
-};
-```
-
-### Em seu lugar, adicionar:
+Na rota `GET /login` e `GET /cadastro`, redirecione para `/livros` se `req.user` existir. No `POST /login`, troque a sessão por JWT:
 
 ```js
 if (!usuario || !(await bcrypt.compare(senha, usuario.senha))) { /* ... */ }
 
 const token = jwt.sign(
-  {
-    id: usuario.id,
-    nome: usuario.nome,
-    email: usuario.email
-  },
+  { id: usuario.id, nome: usuario.nome, email: usuario.email },
   process.env.JWT_SECRET,
-  {
-    expiresIn: process.env.JWT_EXPIRES_IN || '1h'
-  }
+  { expiresIn: process.env.JWT_EXPIRES_IN || '1h' }
 );
 
-res.cookie('token', token, {
-  httpOnly: true, #Retirar Para Testar Token gerado utilizando *console.log(document.cookie)*
-  secure: false
-});
-
+res.cookie('token', token, { httpOnly: true, secure: false });
 res.redirect('/livros');
 ```
 
-### Substituir a rota `/logout`:
+Rota `/logout`:
 
 ```js
 app.get('/logout', (req, res) => {
@@ -307,78 +234,30 @@ app.get('/logout', (req, res) => {
 });
 ```
 
-### Ajustar o `POST /cadastrar-usuario`:
+Cadastro com hash:
 
 ```js
-// Cria o hash da senha antes de salvar no banco
 const senhaHash = await bcrypt.hash(senha, 12);
 
 await prisma.usuario.create({
-  data: {
-    nome,
-    email,
-    senha: senhaHash
-  }
+  data: { nome, email, senha: senhaHash }
 });
 
 return res.redirect('/login?cadastro=ok');
-
-} catch (erro) {
-  console.error('Erro ao cadastrar usuário:', erro);
-
-  return res.render('cadastro.html', {
-    erro: 'Erro ao cadastrar usuário. Tente novamente.',
-    sucesso: null
-  });
-}
-});
 ```
 
 ---
 
 ## 8° Passo — (Opcional) Re-hash de senhas antigas
 
-Se já existirem usuários no banco com senhas em texto puro, crie o arquivo `scripts/rehash-senhas.js`:
-
-```js
-require('dotenv').config();
-const bcrypt = require('bcryptjs');
-const prisma = require('../lib/prisma');
-
-(async () => {
-  const usuarios = await prisma.usuario.findMany();
-
-  for (const u of usuarios) {
-    if (!u.senha.startsWith('$2')) {
-      const hashed = await bcrypt.hash(u.senha, 12);
-      await prisma.usuario.update({
-        where: { id: u.id },
-        data: { senha: hashed }
-      });
-      console.log(`Re-hashed user ${u.id}`);
-    }
-  }
-
-  console.log('Re-hash completo.');
-  process.exit(0);
-})();
-```
-
-Execute com:
-
-```bash
-node scripts/rehash-senhas.js
-```
+Se já existirem usuários com senhas em texto puro, crie `scripts/rehash-senhas.js` para aplicar bcrypt nas senhas antigas e execute com `node scripts/rehash-senhas.js`.
 
 ---
-
-printar Tokern
-console.log(document.cookie)
 
 ## Resumo do Fluxo
 
 1. **Instalar** dependências (`bcryptjs`, `jsonwebtoken`, `cookie-parser`, `dotenv`).
-2. **Configurar** variáveis de ambiente no `.env`.
+2. **Configurar** variáveis de ambiente no `.env` a partir do `.env.example`.
 3. **Adicionar** campo `senha` no model `Usuario` e regenerar o Prisma.
 4. **Criar** o middleware `auth.js` com `autenticarJWT` e `usuarioOpcional`.
 5. **Remover** `express-session` e usar **JWT via cookie**.
